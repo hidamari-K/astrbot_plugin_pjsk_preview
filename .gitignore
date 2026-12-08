@@ -1,3 +1,4 @@
+# Python
 __pycache__/
 *.py[cod]
 *.so
@@ -5,12 +6,28 @@ __pycache__/
 venv/
 venv*/
 env/
+*.egg-info/
+
+# 构建产物（但 tools/web/dist 是插件自带的运行时文件，必须提交）
+/dist/
+/build/
+node_modules/
+
+# 日志与系统文件
 *.log
 .DS_Store
 Thumbs.db
 .idea/
 .vscode/
-*.egg-info/
-dist/
-build/
-node_modules/
+
+# 运行时产物
+tools/render_profile/
+tools/jobs/
+tools/_assets_download.zip
+tools/web/dist/.assets_ok
+
+# 重资源（22MB 字体 + 13MB overlay + 2.5MB effects）
+# 单独放在 Release 资源包里，不提交到仓库
+tools/web/dist/assets/mmw/font/
+tools/web/dist/assets/mmw/overlay/
+tools/web/dist/assets/mmw/effects/
