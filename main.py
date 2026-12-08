@@ -20,7 +20,7 @@ from pathlib import Path
 from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.message_components import File, Video
-from astrbot.api.star import Context, Star
+from astrbot.api.star import Context, Star, StarTools
 
 # 插件自带的渲染脚本目录（打包在插件内的 tools/）
 PLUGIN_DIR = Path(__file__).resolve().parent
@@ -31,7 +31,30 @@ sys.path.insert(0, str(TOOLS_DIR))
 PY = sys.executable
 RENDER_FRAMES = str(TOOLS_DIR / "render_hybrid.py")
 ENSURE = str(TOOLS_DIR / "ensure_server.py")
-WORK = PLUGIN_DIR / "jobs"
+
+# 持久化数据（任务目录、群设置、输出视频）放在 data/plugin_data 下，
+# 避免插件更新/重装时被覆盖。运行时解析，兼容 AstrBot 的数据目录迁移。
+DATA_DIR: Path | None = None
+
+
+def get_work_dir() -> Path:
+    """返回插件数据目录，首次调用时创建。"""
+    global DATA_DIR
+    if DATA_DIR is None:
+        try:
+            DATA_DIR = StarTools.get_data_dir("astrbot_plugin_pjsk_preview")
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"[pjsk_preview] get_data_dir 失败，回退到临时目录: {e}")
+            DATA_DIR = Path(tempfile.gettempdir()) / "astrbot_plugin_pjsk_preview"
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        (DATA_DIR / "jobs").mkdir(exist_ok=True)
+    return DATA_DIR
+
+
+def get_jobs_dir() -> Path:
+    d = get_work_dir() / "jobs"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
 
 # <=0 = 按谱面完整时长导出（开头 9s info + SUS 谱面 + 结尾 AP 演出）
 VIDEO_SECONDS = 0
@@ -49,7 +72,6 @@ class PjskPreview(Star):
 
     def __init__(self, context: Context):
         super().__init__(context)
-        WORK.mkdir(parents=True, exist_ok=True)
         self._busy = False
 
     @filter.event_message_type(filter.EventMessageType.ALL)
@@ -84,7 +106,7 @@ class PjskPreview(Star):
         yield event.plain_result(f"✅ 已设置 {name} = {value}（下次渲染生效）")
 
     def _settings_file(self) -> Path:
-        return WORK / "settings.json"
+        return get_work_dir() / "settings.json"
 
     def _load_settings(self) -> dict:
         f = self._settings_file()
@@ -145,7 +167,7 @@ class PjskPreview(Star):
             return
 
     async def _handle(self, event: AstrMessageEvent, comp, name: str) -> tuple[bool, str]:
-        job = WORK / f"job_{int(time.time())}_{event.get_sender_id()}"
+        job = get_jobs_dir() / f"job_{int(time.time())}_{event.get_sender_id()}"
         job.mkdir(parents=True, exist_ok=True)
         try:
             src = await self._download(comp, job)
@@ -256,6 +278,25 @@ class PjskPreview(Star):
                 elif p.is_dir():
                     shutil.rmtree(p, ignore_errors=True)
 
+    async def _fetch_url(self, url: str, target: Path) -> bool:
+        """异步下载 url 到 target，失败返回 False。
+
+        urlopen 是同步阻塞调用，会卡住事件循环，所以放到线程池里执行。
+        """
+        import urllib.request
+
+        def _blocking() -> None:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                target.write_bytes(resp.read())
+
+        try:
+            await asyncio.to_thread(_blocking)
+            return target.exists() and target.stat().st_size > 100
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"[pjsk_preview] url 下载失败: {e}")
+            return False
+
     async def _download(self, comp, job: Path) -> Path | None:
         name = str(getattr(comp, "name", "") or "upload.bin")
         target = job / Path(name).name
@@ -270,16 +311,11 @@ class PjskPreview(Star):
 
                         p = file_uri_to_path(data) if is_file_uri(data) else data
                         if Path(p).exists():
-                            shutil.copy2(p, target)
+                            await asyncio.to_thread(shutil.copy2, p, target)
                             return target
                         # 也可能是 http 链接
                         if data.startswith("http"):
-                            import urllib.request
-
-                            req = urllib.request.Request(data, headers={"User-Agent": "Mozilla/5.0"})
-                            with urllib.request.urlopen(req, timeout=180) as resp:
-                                target.write_bytes(resp.read())
-                            if target.stat().st_size > 100:
+                            if await self._fetch_url(data, target):
                                 return target
                     else:
                         target.write_bytes(bytes(data))
@@ -291,13 +327,8 @@ class PjskPreview(Star):
         url = str(getattr(comp, "url", "") or "")
         if url.startswith("http"):
             try:
-                import urllib.request
-
-                req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-                with urllib.request.urlopen(req, timeout=180) as resp:
-                    target.write_bytes(resp.read())
-                if target.stat().st_size > 100:
-                    print("[pjsk_preview] downloaded via url:", target.stat().st_size)
+                if await self._fetch_url(url, target):
+                    logger.info(f"[pjsk_preview] 已通过 url 下载: {target.stat().st_size} B")
                     return target
             except Exception as e:  # noqa: BLE001
                 logger.warning(f"[pjsk_preview] url 下载失败: {e}")
