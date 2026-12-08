@@ -3,7 +3,7 @@
     "type": "string",
     "description": "前端资源包下载地址（约 30MB）",
     "hint": "首次渲染前会下载并解压到插件的 tools/web/dist。已预填默认地址，一般无需修改。也支持 file:// 或本地路径。",
-    "default": "https://github.com/knd21/astrbot_plugin_pjsk_preview/releases/download/v2.0.0/pjsk_preview_web_assets.zip",
+    "default": "https://github.com/hidamari-K/astrbot_plugin_pjsk_preview/releases/download/v2.0.0/pjsk_preview_web_assets.zip",
     "obvious_hint": true
   },
   "python_path": {
