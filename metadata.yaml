@@ -1,6 +1,6 @@
 name: astrbot_plugin_pjsk_preview
-author: knd21
-version: "2.0.0"
+author: hidamari-K
+version: "2.0.1"
 desc: >-
   把 PJSK 谱面 zip 渲染成完整预览视频：开头 9 秒歌曲信息卡与双道白光滚动过渡、
   SUS 谱面 30fps 全曲录制（含 SCORE / LIFE / COMBO / 判定 HUD）、结尾 ALL PERFECT 演出。
@@ -10,7 +10,7 @@ desc: >-
   详见 https://github.com/watagashi-uni/sekai-mmw-preview-web
 display_name: PJSK谱面预览
 short_desc: 发谱面 zip 自动渲染完整预览视频（白光过渡 + 打键音效 + AP 演出）
-repo: https://github.com/knd21/astrbot_plugin_pjsk_preview
+repo: https://github.com/hidamari-K/astrbot_plugin_pjsk_preview
 category: media
 tags:
   - PJSK
@@ -18,7 +18,7 @@ tags:
   - 视频渲染
   - 音游
   - 自制谱
-social_link: https://github.com/knd21
+social_link: https://github.com/hidamari-K
 support_platforms:
   - aiocqhttp
 astrbot_version: ">=4.16,<5"
