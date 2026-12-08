@@ -2,7 +2,12 @@
 
 群里发一个 PJSK 谱面 zip，机器人渲染成一条完整的预览视频发回来。
 
-渲染内核来自 [sekai-mmw-preview-web](https://github.com/watagashi-uni/sekai-mmw-preview-web)（AGPL-3.0）。
+> **渲染内核来自 [sekai-mmw-preview-web](https://github.com/watagashi-uni/sekai-mmw-preview-web)**
+> —— 由 [watagashi-uni](https://github.com/watagashi-uni) 开发的 PJSK 网页 3D 谱面预览器，
+> 采用 **AGPL-3.0** 协议，在线版：[chartview.unipjsk.com](https://chartview.unipjsk.com)
+>
+> 本插件只是把它接到 QQ 机器人上，谱面渲染、3D 演算、HUD、白光过渡、AP 演出
+> 全部由原项目实现。本插件同样以 AGPL-3.0 开源。
 
 ## 效果
 
@@ -124,7 +129,42 @@ playwright install ffmpeg
 
 ## 致谢与许可
 
-渲染内核 [sekai-mmw-preview-web](https://github.com/watagashi-uni/sekai-mmw-preview-web)
-由 watagashi-uni 开发，采用 AGPL-3.0 协议。
+### 上游项目
 
-本插件包含其编译产物，因此同样以 **AGPL-3.0** 发布。
+本插件的渲染能力**完全依赖**下面这个项目，没有它就没有这个插件：
+
+**[sekai-mmw-preview-web](https://github.com/watagashi-uni/sekai-mmw-preview-web)** —— PJSK 网页 3D 谱面预览
+
+- 作者：watagashi-uni（https://github.com/watagashi-uni）
+- 在线版：https://chartview.unipjsk.com
+- 许可：**GNU AGPL-3.0**
+- 技术栈：C++ / Emscripten WASM + TypeScript + WebGL
+
+本插件用到的全部视觉与音频实现均出自该项目，包括但不限于：
+
+| 能力 | 来源 |
+| --- | --- |
+| 3D 谱面渲染、音符、轨道、判定线 | 原项目 |
+| HUD（SCORE / LIFE / COMBO / 判定统计） | 原项目 |
+| 开场 info 卡与双道白光滚动动画 | 原项目 |
+| 结尾 ALL PERFECT 演出与音效 | 原项目 |
+| SUS 解析（sus-to-json WASM） | 原项目 |
+| 界面、字体、贴图、音效素材 | 原项目 |
+| Web Audio 播放引擎与判定事件 | 原项目 |
+
+本插件在其中的工作是：把浏览器渲染结果录制成视频、按判定事件合成音轨、
+拼接与封装，以及接入 AstrBot 的群消息流程。
+
+### 许可
+
+上游项目采用 **AGPL-3.0**。本插件包含其编译产物（WASM、JS、素材），
+因此同样以 **AGPL-3.0** 发布，完整协议见 [LICENSE](LICENSE)。
+
+如果你要分发、修改或二次开发，请遵守 AGPL-3.0 的要求：
+保留版权声明与许可信息，向接收者提供完整源代码。
+
+### 素材版权
+
+谱面文件、BGM、曲绘由用户自行提供，版权归各自权利人所有，
+本插件仅做本地渲染，不分发、不存储任何官方素材。
+

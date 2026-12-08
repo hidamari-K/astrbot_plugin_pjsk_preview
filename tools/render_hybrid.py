@@ -1,8 +1,13 @@
 """PJSK 谱面渲染 —— 混合方案（完整开场 + 高速正片）。
 
+渲染内核来自 sekai-mmw-preview-web
+    https://github.com/watagashi-uni/sekai-mmw-preview-web
+    by watagashi-uni, AGPL-3.0
+画面、HUD、白光过渡、AP 演出全部由该项目实现，本脚本只负责录制与合成。
+
 开场 0~9 秒：逐帧 seek + CDP 截图（老版方式），完整驱动 WASM 的
              info 卡 / 白光滚动 / 淡出过渡动画。
-正片 9~end：实时 captureStream(60) 录制，1:1 实时。
+正片 9~end：实时 captureStream 录制，1:1 实时。
 两段 concat 后统一混入 BGM + 打键音效。
 
 用法：

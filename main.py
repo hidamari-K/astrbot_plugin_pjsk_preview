@@ -1,4 +1,12 @@
-"""PJSK 谱面预览：群里发 zip/sus 自动渲染成预览视频。"""
+"""PJSK 谱面预览：群里发 zip/sus 自动渲染成预览视频。
+
+渲染内核来自 sekai-mmw-preview-web
+    https://github.com/watagashi-uni/sekai-mmw-preview-web
+    by watagashi-uni, AGPL-3.0
+
+3D 谱面渲染、HUD、白光过渡、AP 演出、SUS 解析、字体贴图音效均出自该项目。
+本插件负责录制、音频合成、拼接封装与接入 AstrBot。详见 NOTICE.md
+"""
 
 import asyncio
 import json

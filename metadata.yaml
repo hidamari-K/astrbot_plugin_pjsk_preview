@@ -6,6 +6,8 @@ desc: >-
   SUS 谱面 30fps 全曲录制（含 SCORE / LIFE / COMBO / 判定 HUD）、结尾 ALL PERFECT 演出。
   音频方面从网页播放器直接抓取真实击打事件合成打键音效，与画面上每个音符严格同步，
   结尾 AP 演出音自动混入并压低 BGM。支持按群自定义流速、亮度、上隐等渲染参数。
+  渲染内核来自 watagashi-uni 的 sekai-mmw-preview-web（AGPL-3.0），
+  详见 https://github.com/watagashi-uni/sekai-mmw-preview-web
 display_name: PJSK谱面预览
 short_desc: 发谱面 zip 自动渲染完整预览视频（白光过渡 + 打键音效 + AP 演出）
 repo: https://github.com/knd21/astrbot_plugin_pjsk_preview
