@@ -1,0 +1,54 @@
+{
+  "assets_url": {
+    "type": "string",
+    "description": "前端资源包下载地址（约 38MB）",
+    "hint": "首次渲染前会下载并解压到插件的 tools/web/dist。支持 http(s) 直链、file:// 或本地路径。留空则需手动解压资源包。",
+    "default": "",
+    "obvious_hint": true
+  },
+  "python_path": {
+    "type": "string",
+    "description": "运行渲染脚本的 Python 解释器路径",
+    "hint": "建议填 AstrBot 自己的 venv，里面需装好 playwright / numpy / Pillow。留空则自动使用当前 AstrBot 的 Python。",
+    "default": "",
+    "obvious_hint": true
+  },
+  "mmw_dir": {
+    "type": "string",
+    "description": "渲染引擎目录（存放 render_hybrid.py 等脚本）",
+    "hint": "默认为插件目录下的 tools/。若你把渲染脚本放在别处，填绝对路径。",
+    "default": "",
+    "obvious_hint": true
+  },
+  "preview_base": {
+    "type": "string",
+    "description": "谱面预览服务的地址",
+    "hint": "默认 http://127.0.0.1:3901，插件会自动拉起该服务。",
+    "default": "http://127.0.0.1:3901"
+  },
+  "ffmpeg_path": {
+    "type": "string",
+    "description": "ffmpeg 可执行文件路径",
+    "hint": "留空则尝试从 PATH 中查找。",
+    "default": "",
+    "obvious_hint": true
+  },
+  "edge_path": {
+    "type": "string",
+    "description": "Microsoft Edge 可执行文件路径",
+    "hint": "留空则使用默认路径 C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "default": ""
+  },
+  "render_timeout": {
+    "type": "int",
+    "description": "渲染超时时间（秒）",
+    "hint": "超过此时间未完成则终止渲染。完整谱面建议不少于 900 秒。",
+    "default": 1200
+  },
+  "idle_timeout": {
+    "type": "int",
+    "description": "无输出超时（秒）",
+    "hint": "渲染进程超过此时间没有任何输出视为卡死，自动终止。",
+    "default": 300
+  }
+}
