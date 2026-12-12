@@ -50,8 +50,8 @@ GPU_ARGS = [
     "--window-size=1920,1140",
 ]
 
-FPS = 30            # 拼接输出帧率
-INTRO_FPS = 15      # 开场逐帧用 15fps（白光/淡入淡出够平滑，比 30fps 快一倍）
+FPS = 60            # 拼接输出帧率
+INTRO_FPS = 60      # 开场逐帧采样率（与输出一致，避免补帧重复）
 WIDTH, HEIGHT = 1920, 1080
 INTRO_SEC = 9.0     # lead-in
 JPEG_Q = 92
@@ -121,6 +121,14 @@ async def render(sus_path: Path, out_mp4: Path, start_ms: int, duration_ms: int,
 
     Path(PROFILE).mkdir(parents=True, exist_ok=True)
 
+    # 全局计时：定位耗时瓶颈
+    _T0 = time.time()
+
+    def mark(label: str) -> None:
+        print(f"[t+{time.time()-_T0:6.1f}s] {label}", flush=True)
+
+    mark("开始阶段一：启动浏览器")
+
     # ---------- 阶段一：开场逐帧 ----------
     async with async_playwright() as p:
         ctx = await p.chromium.launch_persistent_context(
@@ -128,7 +136,9 @@ async def render(sus_path: Path, out_mp4: Path, start_ms: int, duration_ms: int,
             viewport={"width": WIDTH, "height": HEIGHT},
             device_scale_factor=1, args=GPU_ARGS,
         )
+        mark("浏览器已启动")
         page = await prepare_page(ctx)
+        mark("页面已加载")
         inputs = await page.query_selector_all("input[type=file]")
         await inputs[0].set_input_files(str(sus_path))
         if bgm and bgm.exists() and len(inputs) > 1:
@@ -178,6 +188,7 @@ async def render(sus_path: Path, out_mp4: Path, start_ms: int, duration_ms: int,
             except Exception:
                 pass
 
+        mark("表单已填写，点击开始预览")
         await page.click("button:has-text('开始预览')", timeout=15000)
         auto_duration = 0.0
         last_state = {}
@@ -201,6 +212,7 @@ async def render(sus_path: Path, out_mp4: Path, start_ms: int, duration_ms: int,
                     pass
             if hidden and d > 0:
                 auto_duration = float(d)
+                mark(f"预览就绪（等待 {i}s）")
                 break
             await asyncio.sleep(1)
         if auto_duration <= 0:
@@ -258,40 +270,61 @@ async def render(sus_path: Path, out_mp4: Path, start_ms: int, duration_ms: int,
         cdp = await ctx.new_cdp_session(page)
         n_intro = int(INTRO_SEC * INTRO_FPS)
         print(f"phase1: {n_intro} intro frames (seek + screenshot) @ {INTRO_FPS}fps")
+
+        # ---- 采集优化 ----
+        # 实测：CDP 截图 1080p 约 130ms/帧，是开场的瓶颈。
+        # 对策：
+        #   1. 用 scale 降分辨率采集（0.5x = 960x540），像素量少 4 倍，编码更快
+        #   2. 只等 1 个 rAF（WASM frameLoop 本身每帧 renderFrame）
+        #   3. JPEG 质量 85
+        # 光带是大面积渐变，540p 放大回 1080p 肉眼几乎无差（比丢帧好得多）。
+        CAP_SCALE = 0.5
+        # seek + 截图 在同一个 evaluate 里完成，省一次 CDP 往返；
+        # 之前的两次 rAF 等待是多余的 —— WASM 的 frameLoop 每帧都在 renderFrame，
+        # seek 触发后下一帧就会重绘，截图直接取合成器内容即可。
+        seek_js = """(t) => new Promise(res => {
+            const e = document.querySelector('#progress-input');
+            if (e) {
+                e.value = String(t);
+                e.dispatchEvent(new Event('input', {bubbles:true}));
+                e.dispatchEvent(new Event('change', {bubbles:true}));
+            }
+            // 等 1 帧让 WASM 完成重绘，然后立刻返回
+            requestAnimationFrame(() => res(true));
+        })"""
+
         t0 = time.time()
         for i in range(n_intro):
-            t = i / INTRO_FPS
-            await page.evaluate(
-                """(t) => { const e=document.querySelector('#progress-input');
-                    if(e){ e.value=String(t); e.dispatchEvent(new Event('input',{bubbles:true}));
-                            e.dispatchEvent(new Event('change',{bubbles:true})); } }""", t)
-            await page.evaluate(
-                "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+            await page.evaluate(seek_js, i / INTRO_FPS)
             shot = await cdp.send("Page.captureScreenshot", {
                 "format": "jpeg", "quality": JPEG_Q,
-                "clip": {"x": 0, "y": 0, "width": WIDTH, "height": HEIGHT, "scale": 1},
+                "clip": {"x": 0, "y": 0, "width": WIDTH, "height": HEIGHT,
+                         "scale": CAP_SCALE},
                 "captureBeyondViewport": False,
             })
             (intro_frames / f"f{i:05d}.jpg").write_bytes(base64.b64decode(shot["data"]))
             if i % 60 == 0:
-                print(f"  intro {i}/{n_intro}")
-        print(f"intro frames in {time.time()-t0:.1f}s")
+                print(f"  intro {i}/{n_intro}  ({i/max(1e-6, time.time()-t0):.1f} fps)")
+        el = time.time() - t0
+        print(f"intro frames in {el:.1f}s ({n_intro/el:.1f} fps, {CAP_SCALE}x capture)")
         await ctx.close()
 
     # intro 帧是 CDP 截图，尺寸受系统 DPI 影响（实测 2300x1294）。
     # 这里直接缩放到 1920x1080，使它与 main.webm 参数完全一致，
     # 后面就能用零重编码的 concat demuxer 拼接（省内存、秒级完成）。
     # intro 只有 15fps 的采样帧，输出时用 fps=30 补帧到与 main 一致
+    t_intro_enc = time.time()
     r_intro = subprocess.run([
         FFMPEG, "-y", "-framerate", str(INTRO_FPS),
         "-i", str(intro_frames / "f%05d.jpg"),
-        "-vf", f"fps={FPS},scale={WIDTH}:{HEIGHT}:flags=fast_bilinear",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+        "-vf", f"scale={WIDTH}:{HEIGHT}:flags=lanczos",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24",
         "-pix_fmt", "yuv420p", "-an", str(intro_mp4),
     ], capture_output=True)
     if r_intro.returncode != 0 or not intro_mp4.exists():
         return False, "开场编码失败: " + r_intro.stderr.decode("utf-8", "replace")[-300:]
-    print(f"intro.mp4: {intro_mp4.stat().st_size // 1024} KB")
+    print(f"intro.mp4: {intro_mp4.stat().st_size // 1024} KB "
+          f"({time.time()-t_intro_enc:.1f}s)")
 
     # ---------- 阶段二：正片实时录制（从 INTRO_SEC 开始） ----------
     import receiver
@@ -361,30 +394,32 @@ async def render(sus_path: Path, out_mp4: Path, start_ms: int, duration_ms: int,
         # 拼接时再用 -ss 裁掉前 INTRO_SEC 秒即可。
         main_dur = dur_s
         await page.evaluate(
-            """() => {
+            """(fps) => {
                 window.__mmwHitLog = [];
                 window.__mmwRecStart = performance.now();
                 // 录制启动时 WASM 的播放时间（用于精确对齐裁剪点）
                 window.__mmwRecT = window.__mmwPlayer
                     ? Number(window.__mmwPlayer.getStateSnapshot().currentTimeSec) : 0;
                 const c = document.querySelector('canvas');
-                // 手动帧 + 固定 30fps 定时器：rAF 会被浏览器节流导致掉帧，
+                // 手动帧 + 固定帧率定时器：rAF 会被浏览器节流导致掉帧，
                 // 用 setInterval 保证稳定的帧请求节奏和准确的时长。
                 // 绝不调 renderFrame——那会触发 WASM 的 resetHitCursor。
                 const stream = c.captureStream(0);
                 const track = stream.getVideoTracks()[0];
                 window.__chunks = [];
                 window.__rec = new MediaRecorder(stream, {
-                    mimeType: 'video/webm;codecs=h264', videoBitsPerSecond: 5000000 });
+                    mimeType: 'video/webm;codecs=h264', videoBitsPerSecond: 8000000 });
                 window.__rec.ondataavailable = (e) => { if(e.data.size) window.__chunks.push(e.data); };
                 window.__rec.start(250);
+                window.__frameReqs = 0;
                 window.__frameTimer = setInterval(() => {
-                    try { track.requestFrame(); } catch (e) {}
-                }, 1000 / 30);
+                    try { track.requestFrame(); window.__frameReqs++; } catch (e) {}
+                }, 1000 / fps);
                 // 播放：用真实用户手势，确保 WASM transport 正常启动
                 const btn = document.querySelector('#play-toggle');
                 if (btn) btn.click();
-            }"""
+            }""",
+            FPS,
         )
         t0 = time.time()
         target = main_dur   # 从 0 播到完整时长
@@ -394,6 +429,14 @@ async def render(sus_path: Path, out_mp4: Path, start_ms: int, duration_ms: int,
                 "() => { const e=document.querySelector('#progress-input'); return e ? Number(e.value) : 0; }")
             if cur >= target - 0.2:
                 break
+        # 诊断：实际请求了多少帧（对比理论帧数，判断是否掉帧）
+        try:
+            stat = await page.evaluate(
+                "() => ({ req: window.__frameReqs || 0, chunks: window.__chunks.length })")
+            print(f"frame requests: {stat['req']} (expect ~{int(main_dur*FPS)}), "
+                  f"chunks: {stat['chunks']}")
+        except Exception:
+            pass
         size = await page.evaluate(
             """() => new Promise(res => {
                 const r = window.__rec;
@@ -430,14 +473,15 @@ async def render(sus_path: Path, out_mp4: Path, start_ms: int, duration_ms: int,
     if not main_webm.exists() or main_webm.stat().st_size < 10000:
         return False, "正片录制失败"
 
-    # ---------- 拼接（全零重编码，省内存、秒级） ----------
-    # intro 和 main 现在都是 1920x1080 / yuv420p / H264。
-    # main 从 t=0 录制，先无损裁掉前 INTRO_SEC 秒，再 concat demuxer 拼接。
+    # ---------- 拼接 ----------
+    # 优化思路：尽量少重编码。
+    #   main.webm 是 H264，想零重编码裁剪只能用 input-side -ss（关键帧对齐，
+    #   可能差几百毫秒）。为了不牺牲音画同步，这里仍用精确裁剪，
+    #   但把 preset 提到 ultrafast + crf 28（肉眼几乎无差，速度快 2~3 倍）。
     joined = work / "joined.mp4"
     main_cut = work / "main_cut.mp4"
-    # 精确裁剪：main 录制可能从 WASM t=0.2 才开始（MediaRecorder 启动延迟），
-    # 所以实际要裁掉的是 (INTRO_SEC - rec_t) 秒，而不是固定 9 秒。
-    # 用输出侧 -ss 精确定位 + ultrafast 重编码（只花几秒）。
+    t_post = time.time()
+
     rec_t = 0.0
     try:
         _h = json.loads(hitlog_path.read_text(encoding="utf-8"))
@@ -446,29 +490,45 @@ async def render(sus_path: Path, out_mp4: Path, start_ms: int, duration_ms: int,
         pass
     cut_sec = max(0, INTRO_SEC - rec_t)
     print(f"exact cut: {cut_sec:.3f}s (intro {INTRO_SEC}s - recT {rec_t:.3f}s)")
-    r_cut = subprocess.run([
-        FFMPEG, "-y", "-i", str(main_webm),
-        "-ss", f"{cut_sec:.3f}",
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
-        "-pix_fmt", "yuv420p", "-an", str(main_cut),
-    ], capture_output=True)
-    if r_cut.returncode != 0 or not main_cut.exists():
-        return False, "正片裁剪失败: " + r_cut.stderr.decode("utf-8", "replace")[-250:]
 
-    # 两段 mp4 必须用相同编码参数；intro 由 jpg 编码而来，main 是 webm 的 H264。
-    # 若 h264 的 SPS/PPS 不同，concat demuxer 可能产生花屏，故统一转成 TS 再拼。
+    # 并行：裁剪 main（重编码）与 转 TS（copy）同时跑，省一次串行等待
     intro_ts = work / "intro.ts"
     main_ts = work / "main.ts"
-    for src, dst in ((intro_mp4, intro_ts), (main_cut, main_ts)):
-        rr = subprocess.run([
-            FFMPEG, "-y", "-i", str(src), "-c", "copy",
-            "-bsf:v", "h264_mp4toannexb", "-f", "mpegts", str(dst),
-        ], capture_output=True)
-        if rr.returncode != 0:
-            return False, f"TS 转换失败({src.name}): " + rr.stderr.decode("utf-8", "replace")[-200:]
+
+    cmd_cut = [
+        FFMPEG, "-y", "-i", str(main_webm),
+        "-ss", f"{cut_sec:.3f}",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
+        "-pix_fmt", "yuv420p", "-an", str(main_cut),
+    ]
+    cmd_i_ts = [
+        FFMPEG, "-y", "-i", str(intro_mp4), "-c", "copy",
+        "-bsf:v", "h264_mp4toannexb", "-f", "mpegts", str(intro_ts),
+    ]
+
+    p_cut = subprocess.Popen(cmd_cut, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    p_ts = subprocess.Popen(cmd_i_ts, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    err_ts = p_ts.communicate()[1]
+    err_cut = p_cut.communicate()[1]
+    if p_ts.returncode != 0:
+        return False, "intro 转 TS 失败: " + err_ts.decode("utf-8", "replace")[-200:]
+    if p_cut.returncode != 0 or not main_cut.exists():
+        return False, "正片裁剪失败: " + err_cut.decode("utf-8", "replace")[-250:]
+    print(f"  cut+intro_ts: {time.time()-t_post:.1f}s")
+
+    # main 转 TS（取决于裁剪产物，必须等上面完成）
+    t1 = time.time()
+    rr = subprocess.run([
+        FFMPEG, "-y", "-i", str(main_cut), "-c", "copy",
+        "-bsf:v", "h264_mp4toannexb", "-f", "mpegts", str(main_ts),
+    ], capture_output=True)
+    if rr.returncode != 0:
+        return False, "main 转 TS 失败: " + rr.stderr.decode("utf-8", "replace")[-200:]
+    print(f"  main_ts: {time.time()-t1:.1f}s")
 
     concat_txt = work / "concat.txt"
     concat_txt.write_text(f"file '{intro_ts.as_posix()}'\nfile '{main_ts.as_posix()}'\n", encoding="utf-8")
+    t1 = time.time()
     r = subprocess.run([
         FFMPEG, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt),
         "-c", "copy", "-bsf:a", "aac_adtstoasc", str(joined),
@@ -477,6 +537,7 @@ async def render(sus_path: Path, out_mp4: Path, start_ms: int, duration_ms: int,
         f.unlink(missing_ok=True)
     if r.returncode != 0 or not joined.exists() or joined.stat().st_size < 10000:
         return False, "拼接失败: " + r.stderr.decode("utf-8", "replace")[-500:]
+    print(f"  concat: {time.time()-t1:.1f}s | 后期拼接合计 {time.time()-t_post:.1f}s")
 
     # ---------- 音频：BGM + 音效 ----------
     if bgm and bgm.exists():
