@@ -74,6 +74,33 @@ class PjskPreview(Star):
         super().__init__(context)
         self._busy = False
 
+    @filter.on_astrbot_loaded()
+    async def on_loaded(self):
+        """AstrBot 启动完成后自动拉起预览服务，避免首次渲染时临时启动失败。"""
+        try:
+            import preview_service
+
+            def _start():
+                return preview_service.start(verbose=False)
+
+            ok, msg = await asyncio.to_thread(_start)
+            if ok:
+                logger.info(f"[pjsk_preview] 预览服务就绪：{msg}")
+            else:
+                logger.warning(f"[pjsk_preview] 预览服务启动失败：{msg}")
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"[pjsk_preview] 预览服务初始化异常：{e}")
+
+    async def terminate(self):
+        """插件卸载/重载时关闭预览服务。"""
+        try:
+            import preview_service
+
+            await asyncio.to_thread(preview_service.stop)
+            logger.info("[pjsk_preview] 预览服务已关闭")
+        except Exception:  # noqa: BLE001
+            pass
+
     @filter.event_message_type(filter.EventMessageType.ALL)
     async def on_command(self, event: AstrMessageEvent):
         """/noteSpeed 12、/背景亮度 80、/上隐 20 ... 调节渲染设置。"""
@@ -205,15 +232,17 @@ class PjskPreview(Star):
             except Exception as e:  # noqa: BLE001
                 logger.warning(f"[pjsk_preview] 资源检查异常: {e}")
 
-            cmd = [PY, ENSURE]
-            proc0 = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT,
-            )
-            o0, _ = await asyncio.wait_for(proc0.communicate(), timeout=120)
-            if b"ok" not in o0:
-                return False, "预览服务启动失败"
+            # 确保预览服务在跑（正常情况插件加载时已启动，这里是兜底重启）
+            try:
+                import preview_service
+
+                svc_ok, svc_msg = await asyncio.to_thread(
+                    preview_service.start, 90, True
+                )
+                if not svc_ok:
+                    return False, f"预览服务启动失败：{svc_msg}"
+            except Exception as e:  # noqa: BLE001
+                return False, f"预览服务启动失败：{e}"
             # 60fps 实时录制：8 个固定位置参数，可选位用 "-" 占位
             # <sus> <out> <start_ms> <dur_ms> <bgm> <cover> <title> <settings>
             # dur_ms=0 表示按谱面完整时长（开头 9s info + 谱面 + AP 演出）
