@@ -550,7 +550,8 @@ async def render(sus_path: Path, out_mp4: Path, start_ms: int, duration_ms: int,
     if bgm and bgm.exists():
         try:
             from mix_sfx import build as build_sfx
-            # BGM 在 lead-in 结束时起播，相对视频起点正好 LEAD_IN_SEC 秒
+            # BGM 从 lead-in 结束点（视频 9s）起播：这是谱面自身的设定，
+            # BGM 第 0 秒对应谱面第 0 秒，而谱面第 0 秒在视频 9 秒。
             ok, msg, n = build_sfx(joined, sus_path, bgm, out_mp4,
                                    dur_s, start_ms, int(LEAD_IN_SEC * 1000),
                                    sfx_volume=0.9, ap_start_ms=ap_start_ms,
