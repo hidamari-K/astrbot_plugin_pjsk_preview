@@ -28,8 +28,29 @@ from sus_notes import parse_sus_notes
 
 
 FFMPEG = _FFMPEG
-SOUND_DIR = _MMW / "sekai-mmw-preview-web" / "public" / "assets" / "mmw" / "sound"
-AP_SOUND = _MMW / "sekai-mmw-preview-web" / "public" / "assets" / "mmw" / "overlay" / "ap-native" / "all-perfect.m4a"
+
+
+def _find_assets_dir() -> Path:
+    """定位 mmw 静态资源目录，兼容两种布局：
+      1) 插件分发：tools/web/dist/assets/mmw
+      2) 源码开发：tools/sekai-mmw-preview-web/public/assets/mmw
+    """
+    candidates = [
+        _MMW / "web" / "dist" / "assets" / "mmw",
+        _HERE / "web" / "dist" / "assets" / "mmw",
+        _MMW / "sekai-mmw-preview-web" / "public" / "assets" / "mmw",
+        _MMW / "sekai-mmw-preview-web" / "dist" / "assets" / "mmw",
+    ]
+    for c in candidates:
+        if (c / "sound").exists():
+            return c
+    # 都没找到就返回第一个，让上层报错时路径可读
+    return candidates[0]
+
+
+ASSETS = _find_assets_dir()
+SOUND_DIR = ASSETS / "sound"
+AP_SOUND = ASSETS / "overlay" / "ap-native" / "all-perfect.m4a"
 LEAD_IN_SEC = 9.0
 
 SFX_MAP = {
