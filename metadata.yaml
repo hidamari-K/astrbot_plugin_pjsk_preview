@@ -1,6 +1,6 @@
 name: astrbot_plugin_pjsk_preview
 author: hidamari-K
-version: "2.0.6"
+version: "2.0.7"
 desc: >-
   把 PJSK 谱面 zip 渲染成完整预览视频：开头 9 秒歌曲信息卡与双道白光滚动过渡、
   SUS 谱面 30fps 全曲录制（含 SCORE / LIFE / COMBO / 判定 HUD）、结尾 ALL PERFECT 演出。
