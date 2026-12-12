@@ -550,11 +550,14 @@ async def render(sus_path: Path, out_mp4: Path, start_ms: int, duration_ms: int,
     if bgm and bgm.exists():
         try:
             from mix_sfx import build as build_sfx
-            # BGM 从 WASM t=0（也就是视频 intro_sec 秒）开始播。
-            # WASM 的时间轴里 BGM 本来就是从谱面 t=0 起算，
-            # 录制也从 t=0 开始，所以视频里 BGM 应在 intro_sec 处进入。
-            bgm_delay_ms = int(INTRO_SEC * 1000)
-            print(f"bgm delay: {bgm_delay_ms}ms (video t={INTRO_SEC}s = WASM t=0)")
+            # BGM 进场点：让音乐在视频 LEAD_IN_SEC(9s) 处起音，
+            # 与谱面 t=0（音符开始判定）同步。
+            # BGM 文件自带约 2.2s 前奏静音，所以 delay = 9000 - 前奏静音。
+            from mix_sfx import _bgm_lead_silence
+            lead_silence = _bgm_lead_silence(bgm)
+            bgm_delay_ms = max(0, int(round((LEAD_IN_SEC - lead_silence) * 1000)))
+            print(f"bgm: lead silence {lead_silence:.2f}s -> delay {bgm_delay_ms}ms "
+                  f"(音乐起于视频 {LEAD_IN_SEC:.1f}s)")
             ok, msg, n = build_sfx(joined, sus_path, bgm, out_mp4,
                                    dur_s, start_ms, bgm_delay_ms,
                                    sfx_volume=0.75, ap_start_ms=ap_start_ms,
