@@ -550,11 +550,14 @@ async def render(sus_path: Path, out_mp4: Path, start_ms: int, duration_ms: int,
     if bgm and bgm.exists():
         try:
             from mix_sfx import build as build_sfx
-            # BGM 从 lead-in 结束点（视频 9s）起播：这是谱面自身的设定，
-            # BGM 第 0 秒对应谱面第 0 秒，而谱面第 0 秒在视频 9 秒。
+            # BGM 从 WASM t=0（也就是视频 intro_sec 秒）开始播。
+            # WASM 的时间轴里 BGM 本来就是从谱面 t=0 起算，
+            # 录制也从 t=0 开始，所以视频里 BGM 应在 intro_sec 处进入。
+            bgm_delay_ms = int(INTRO_SEC * 1000)
+            print(f"bgm delay: {bgm_delay_ms}ms (video t={INTRO_SEC}s = WASM t=0)")
             ok, msg, n = build_sfx(joined, sus_path, bgm, out_mp4,
-                                   dur_s, start_ms, int(LEAD_IN_SEC * 1000),
-                                   sfx_volume=0.9, ap_start_ms=ap_start_ms,
+                                   dur_s, start_ms, bgm_delay_ms,
+                                   sfx_volume=0.75, ap_start_ms=ap_start_ms,
                                    hitlog_path=hitlog_path, intro_sec=INTRO_SEC)
             print("audio:", msg)
         except Exception as e:
