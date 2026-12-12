@@ -550,18 +550,11 @@ async def render(sus_path: Path, out_mp4: Path, start_ms: int, duration_ms: int,
     if bgm and bgm.exists():
         try:
             from mix_sfx import build as build_sfx
-            # BGM 起点 = 视频 0 秒（delay=0）。
-            #
-            # 依据（从播放器运行时直接读出的真实值，不再靠推导）：
-            #   audioStartOffsetSec = 0    BGM 从时间轴 0 点开始铺
-            #   BGM 首个有声采样   = 2.207s
-            #   effectiveLeadInSec = 9.567  （这是 WAVEOFFSET，不是 9.0）
-            #   => 视频时间 == 谱面时间轴，BGM 从视频 0s 铺、2.2s 后出声
-            #
-            # 之前用 9000 / 6800 都是错的：那会让音乐整体后移，
-            # 而音效按 hitLog 走的是正确时间轴，两者就错开了。
-            bgm_delay_ms = 0
-            print("bgm: delay 0ms (与播放器一致：BGM 从时间轴 0 开始铺)")
+            # 需求：视频开头（0~9s）保持静音，到第 9 秒才出声。
+            # BGM 直接延后 9000ms 铺，不做任何"前奏静音补偿"。
+            # 音效（hitLog）时间不动，保持与原实现一致。
+            bgm_delay_ms = int(LEAD_IN_SEC * 1000)
+            print(f"bgm: delay {bgm_delay_ms}ms (视频 9s 后开始响)")
             ok, msg, n = build_sfx(joined, sus_path, bgm, out_mp4,
                                    dur_s, start_ms, bgm_delay_ms,
                                    sfx_volume=0.75, ap_start_ms=ap_start_ms,
