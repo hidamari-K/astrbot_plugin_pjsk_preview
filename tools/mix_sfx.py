@@ -267,6 +267,13 @@ def build(video: Path, sus: Path, bgm: Path, out: Path,
     sfx_events = []
     # 按音效类型分别去重：同一个音符被拆成多个 tick 时只播一次，
     # 但同一时刻的不同类型音符（flick + tap）必须都播出来。
+    #
+    # 时间对齐：hitLog 的 wall 相对"录制启动时刻"，而录制从 WASM t=0
+    # 开始，对应视频的 intro_sec 秒（开场段占 0~intro_sec）。
+    # 所以视频时间 = (wall - rec_start) + intro_sec。
+    # 旧版 intro_sec=9 且裁掉 9s，两者抵消；现在 intro_sec=4，
+    # 必须显式加上偏移，否则音效会提前 4 秒。
+    intro_off_ms = int(round(intro_sec * 1000))
     last_by_key: dict[str, int] = {}
     for e in sorted(evs, key=lambda x: float(x["wall"])):
         key = str(e.get("name", ""))
@@ -276,7 +283,7 @@ def build(video: Path, sus: Path, bgm: Path, out: Path,
             fn = key
         if not fn:
             continue
-        ms = int(round(float(e["wall"]) - rec_start))
+        ms = int(round(float(e["wall"]) - rec_start)) + intro_off_ms
         if ms < 0 or ms > dur_s * 1000:
             continue
         if ms - last_by_key.get(key, -10**9) < 60:
