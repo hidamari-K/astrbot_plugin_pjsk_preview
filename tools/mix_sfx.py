@@ -300,17 +300,15 @@ def build(video: Path, sus: Path, bgm: Path, out: Path,
     # 最终混音：视频 + BGM + 一条音效轨（只有 3 路输入，不会挂）
     cmd = [FFMPEG, "-y", "-i", str(video), "-i", str(bgm), "-i", str(sfx_wav)]
 
-    # BGM 淡入：很多 BGM 开头有 2 秒左右前奏静音，静音结束瞬间音乐会
-    # "啪"地出现。在真实起音处做 1.5s 淡入，听感更自然。
-    # 注意：绝不能裁剪静音，否则 BGM 整体提前，与音符错位。
-    lead_silence = _bgm_lead_silence(bgm)
-    fade = 1.5
-    fade_at = (bgm_delay_ms / 1000.0) + lead_silence
+    # BGM 只在开头做 0.8 秒淡入（避免 adelay 硬切造成爆音），
+    # 淡入点就是 BGM 在视频时间轴上的落点，不做前奏静音补偿。
+    fade = 0.8
+    fade_at = bgm_delay_ms / 1000.0
     bgm_filter = (
         f"[1:a]afade=t=in:st={fade_at:.3f}:d={fade:.2f},"
         f"adelay={bgm_delay_ms}|{bgm_delay_ms},volume=0.78,apad"
     )
-    print(f"bgm: lead silence {lead_silence:.2f}s, fade-in at {fade_at:.2f}s")
+    print(f"bgm: placed at {fade_at:.2f}s, fade-in {fade:.1f}s")
     if ap_start_ms is not None:
         t0 = max(0, (ap_start_ms - start_ms) / 1000.0)
         t1 = min(dur_s, t0 + 10.3)
