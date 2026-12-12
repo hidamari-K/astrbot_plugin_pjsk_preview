@@ -53,6 +53,34 @@ SOUND_DIR = ASSETS / "sound"
 AP_SOUND = ASSETS / "overlay" / "ap-native" / "all-perfect.m4a"
 LEAD_IN_SEC = 9.0
 
+
+def _bgm_lead_silence(bgm: Path, max_scan: float = 8.0) -> float:
+    """测出 BGM 开头静音有多长（秒），用于把淡入放在真实起音处。
+
+    做法：解码成 PCM，按 20ms 窗口找第一个超过阈值的样本。
+    失败时返回 0（不淡入也不影响正确性）。
+    """
+    try:
+        import numpy as np
+
+        r = subprocess.run(
+            [FFMPEG, "-v", "error", "-i", str(bgm),
+             "-ac", "1", "-ar", "8000", "-f", "f32le", "-"],
+            capture_output=True, timeout=30,
+        )
+        data = np.frombuffer(r.stdout, dtype="<f4")
+        if data.size == 0:
+            return 0.0
+        threshold = 0.005          # 约 -46 dB
+        win = 160                  # 8000Hz * 20ms
+        limit = min(data.size, int(max_scan * 8000))
+        for i in range(0, limit, win):
+            if float(np.abs(data[i:i + win]).max()) > threshold:
+                return round(i / 8000.0, 3)
+        return 0.0
+    except Exception:
+        return 0.0
+
 SFX_MAP = {
     "1": "se_live_perfect.mp3",
     "2": "se_live_critical.mp3",
@@ -266,7 +294,18 @@ def build(video: Path, sus: Path, bgm: Path, out: Path,
 
     # 最终混音：视频 + BGM + 一条音效轨（只有 3 路输入，不会挂）
     cmd = [FFMPEG, "-y", "-i", str(video), "-i", str(bgm), "-i", str(sfx_wav)]
-    bgm_filter = f"[1:a]adelay={bgm_delay_ms}|{bgm_delay_ms},volume=0.78,apad"
+
+    # BGM 淡入：很多 BGM 开头有 2 秒左右前奏静音，静音结束瞬间音乐会
+    # "啪"地出现。在真实起音处做 1.5s 淡入，听感更自然。
+    # 注意：绝不能裁剪静音，否则 BGM 整体提前，与音符错位。
+    lead_silence = _bgm_lead_silence(bgm)
+    fade = 1.5
+    fade_at = (bgm_delay_ms / 1000.0) + lead_silence
+    bgm_filter = (
+        f"[1:a]afade=t=in:st={fade_at:.3f}:d={fade:.2f},"
+        f"adelay={bgm_delay_ms}|{bgm_delay_ms},volume=0.78,apad"
+    )
+    print(f"bgm: lead silence {lead_silence:.2f}s, fade-in at {fade_at:.2f}s")
     if ap_start_ms is not None:
         t0 = max(0, (ap_start_ms - start_ms) / 1000.0)
         t1 = min(dur_s, t0 + 10.3)
