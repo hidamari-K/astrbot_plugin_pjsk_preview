@@ -53,8 +53,15 @@ GPU_ARGS = [
 FPS = 60            # 拼接输出帧率
 INTRO_FPS = 60      # 开场逐帧采样率（与输出一致，避免补帧重复）
 WIDTH, HEIGHT = 1920, 1080
-INTRO_SEC = 9.0     # lead-in
+
+# 开场只保留 info 卡 + 白光，即 WASM 的 HUD_INTRO_DURATION_SEC (4.0s)。
+# 之后到 lead-in 的 5 秒画面几乎是空的（info 卡已结束、音符还在高空），
+# 若整段 9 秒都放进开场，正片接上来时音符已经落在半空 —— 这就是"从半空下落"。
+INTRO_SEC = 4.0
 JPEG_Q = 92
+
+# lead-in 总长（WASM effectiveLeadInSec）。BGM 仍按这个值延后对齐。
+LEAD_IN_SEC = 9.0
 
 
 def unpack(p: Path, out: Path):
@@ -543,8 +550,9 @@ async def render(sus_path: Path, out_mp4: Path, start_ms: int, duration_ms: int,
     if bgm and bgm.exists():
         try:
             from mix_sfx import build as build_sfx
+            # BGM 在 lead-in 结束时起播，相对视频起点正好 LEAD_IN_SEC 秒
             ok, msg, n = build_sfx(joined, sus_path, bgm, out_mp4,
-                                   dur_s, start_ms, 9000,
+                                   dur_s, start_ms, int(LEAD_IN_SEC * 1000),
                                    sfx_volume=0.9, ap_start_ms=ap_start_ms,
                                    hitlog_path=hitlog_path, intro_sec=INTRO_SEC)
             print("audio:", msg)
