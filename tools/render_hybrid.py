@@ -87,6 +87,11 @@ def unpack(p: Path, out: Path):
             bgm = f
         elif cover is None and e in (".png", ".jpg", ".jpeg", ".webp"):
             cover = f
+    # zip 没带曲绘时，用插件自带默认曲绘，避免前端 loadSession 因无图崩溃
+    if cover is None:
+        default_cover = _HERE / "web" / "dist" / "assets" / "mmw" / "default.png"
+        if default_cover.exists():
+            cover = default_cover
     return sus, bgm, cover, d
 
 
